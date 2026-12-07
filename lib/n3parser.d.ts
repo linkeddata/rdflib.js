@@ -31,6 +31,9 @@ export class SinkParser {
     directiveOrStatement(str: any, h: any): any;
     tok(tok: any, str: any, i: any): any;
     directive(str: any, i: any): any;
+    sparqlDirective(str: any, i: any): any;
+    prefixDirectiveBody(str: any, j: any): any;
+    baseDirectiveBody(str: any, j: any): any;
     bind(qn: any, uri: any): void;
     setKeywords(k: any): void;
     startDoc(): void;
