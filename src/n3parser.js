@@ -1400,15 +1400,20 @@ export class SinkParser {
                         throw BadSyntax(this._thisDoc, this.lines, str, i, "Bad number or date syntax")
                     }
                     j =  ( i + number_syntax.lastIndex ) 
-                    var val = str.slice( i, j)
-                    if ((val.indexOf("e") >= 0)) {
-                        res.push(this._store.literal(parseFloat(val), this._store.sym(FLOAT_DATATYPE)))
+                    var val = str.slice(i, j)
+                    // The token is the term: keep its lexical form, as for dates above
+                    // (RDF 1.1 term equality is on the lexical form). parseInt and
+                    // parseFloat round an integer past 2^53 (9007199254740993 to
+                    // 9007199254740992) and drop a leading '+' or zeros (+7, 007 to 7)
+                    // and trailing fractional zeros (2.50 to 2.5).
+                    if (/[eE]/.test(val)) {
+                        res.push(this._store.literal(val, this._store.sym(FLOAT_DATATYPE)))
                     }
-                    else if ((str.slice( i, j).indexOf(".") >= 0)) {
-                        res.push(this._store.literal(parseFloat(val), this._store.sym(DECIMAL_DATATYPE)))
+                    else if (val.indexOf(".") >= 0) {
+                        res.push(this._store.literal(val, this._store.sym(DECIMAL_DATATYPE)))
                     }
                     else {
-                        res.push(this._store.literal(parseInt(val), this._store.sym(INTEGER_DATATYPE)))
+                        res.push(this._store.literal(val, this._store.sym(INTEGER_DATATYPE)))
                     }
                 };
                 return j // Where we have got up to

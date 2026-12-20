@@ -33,6 +33,23 @@ function dumpStore(store) {
 describe('Parse', () => {
   describe('ttl', () => {
     describe('literals', () => {
+      it('keeps the lexical form of numeric literals', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            9007199254740993, +7, 007, 1.0, 2.50, 1E3 .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '+7^^xsd:integer',
+          '007^^xsd:integer',
+          '1.0^^xsd:decimal',
+          '1E3^^xsd:double',
+          '2.50^^xsd:decimal',
+          '9007199254740993^^xsd:integer'
+        ].sort())
+      })
+
       it('parses a language tag ', () => {
 
         let base = 'https://www.wikidata.org/wiki/Special:EntityData/Q2005.ttl'
