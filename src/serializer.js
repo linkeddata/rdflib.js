@@ -13,6 +13,14 @@ import * as Util from './utils-js'
 import { createXSD } from './xsd'
 
 
+// Turtle tokens (W3C Turtle 1.1, 6.5) for the numeric datatypes:
+//   INTEGER: [+-]? [0-9]+
+//   DECIMAL: [+-]? [0-9]* '.' [0-9]+
+//   DOUBLE:  [+-]? ( [0-9]+ '.' [0-9]* | '.' [0-9]+ | [0-9]+ ) [eE] [+-]? [0-9]+
+const INTEGER_TOKEN = /^[+-]?[0-9]+$/
+const DECIMAL_TOKEN = /^[+-]?[0-9]*\.[0-9]+$/
+const DOUBLE_TOKEN = /^[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)[eE][+-]?[0-9]+$/
+
 export default function createSerializer(store) {
   return new Serializer(store)
 };
@@ -558,26 +566,30 @@ export class Serializer {
           throw new TypeError('Value of RDF literal node must be a string')
         }
         // var val = expr.value.toString() // should be a string already
+        // A literal is written as a native Turtle token only when its lexical form
+        // already is one (see the tokens above); any other, even one valid for the
+        // datatype - 5 for xsd:decimal, 1.5 for xsd:double, INF for xsd:double - is
+        // written as "value"^^datatype, so the term keeps its lexical form (RDF 1.1
+        // term equality is on the lexical form), as n3.js writes them.
         if (expr.datatype && this.flags.indexOf('x') < 0) { // Supress native numbers
           switch (expr.datatype.uri) {
 
             case 'http://www.w3.org/2001/XMLSchema#integer':
+              if (!INTEGER_TOKEN.test(val)) break
               return val
 
-            case 'http://www.w3.org/2001/XMLSchema#decimal': // In Turtle, must have dot
-              if (val.indexOf('.') < 0) val += '.0'
+            case 'http://www.w3.org/2001/XMLSchema#decimal':
+              if (!DECIMAL_TOKEN.test(val)) break
               return val
 
-            case 'http://www.w3.org/2001/XMLSchema#double': {
-              // Must force use of 'e'
-              const eNotation = val.toLowerCase().indexOf('e') > 0
-              if (val.indexOf('.') < 0 && !eNotation) val += '.0'
-              if (!eNotation) val += 'e0'
+            case 'http://www.w3.org/2001/XMLSchema#double':
+              if (!DOUBLE_TOKEN.test(val)) break
               return val
-            }
 
             case 'http://www.w3.org/2001/XMLSchema#boolean':
-              return expr.value === '1' ? 'true' : 'false'
+              if (val === 'true' || val === '1') return 'true'
+              if (val === 'false' || val === '0') return 'false'
+              break
           }
         }
         var str = this.stringToN3(expr.value, this.flags)
