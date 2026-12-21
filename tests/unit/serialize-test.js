@@ -773,6 +773,29 @@ describe('serialize application/ld+json', () => {
                 .to.eql({ '@value': lexical, '@type': XSD + 'double' })
     })
 
+    it('does not restore a marker in a keyword entry such as @language', () => {
+        // a language tag may be spelled like a marker: the marker stands for a
+        // literal value, so the @language string must be left as it is
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/lang'),
+            lit('x', 'rdflib-jsonld-literal-0'),
+            doc
+        ))
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            lit('abc', undefined, sym(XSD + 'integer')),
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        const byKey = (name) => Object.entries(jsonld).find(([key]) => key.endsWith(':' + name))[1]
+        expect(byKey('lang')).to.eql({ '@value': 'x', '@language': 'rdflib-jsonld-literal-0' })
+        expect(byKey('p')).to.eql({ '@value': 'abc', '@type': XSD + 'integer' })
+    })
+
     it('leaves decimals and booleans alone', () => {
         expect(jsonldValueOf('5', 'decimal'))
             .to.eql({ '@value': '5', '@type': 'xsd:decimal' })

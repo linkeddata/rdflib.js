@@ -48,6 +48,12 @@ function jsonldMarkerPrefix (sts) {
   return prefix
 }
 
+// Keyword entries that name a thing (@id, @type), describe the document
+// (@context, @index) or describe the literal (@language, @direction): none of
+// them holds a literal value, so a marker is never restored there - a type
+// IRI, or a language tag such as @rdflib-jsonld-literal-0, is left alone.
+const JSONLD_NAME_KEYS = ['@id', '@type', '@context', '@language', '@index', '@direction']
+
 // Give each marker its literal back: the lexical form as the value, the
 // datatype as @type, which is how JSON-LD writes a term JSON has no number for
 function restoreJsonldLiterals (json, markers) {
@@ -61,8 +67,7 @@ function restoreJsonldLiterals (json, markers) {
   if (json === null || typeof json !== 'object') return json
   const out = {}
   for (const key of Object.keys(json)) {
-    // a marker is a literal value, never an @id or a @context entry
-    out[key] = (key === '@id' || key === '@context')
+    out[key] = JSONLD_NAME_KEYS.includes(key)
       ? json[key] : restoreJsonldLiterals(json[key], markers)
   }
   return out
