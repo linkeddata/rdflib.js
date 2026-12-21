@@ -726,3 +726,94 @@ const jsonldCollection1 = `{
     })
   })
 })
+
+describe('serialize application/ld+json', () => {
+    const JSONLD = 'application/ld+json'
+    const XSD = 'http://www.w3.org/2001/XMLSchema#'
+    // the predicate is written with the prefix the serializer suggests for
+    // its namespace, so take the value rather than the key
+    const jsonldValueOf = (lexical, datatype) => {
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            lit(lexical, undefined, sym(XSD + datatype)),
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        return Object.entries(jsonld).find(([key]) => !key.startsWith('@'))[1]
+    }
+
+    it('keeps an integer ttl2jsonld cannot write as a JSON number', () => {
+        // parseInt: "abc" is NaN (JSON null), "1.5" is 1, "0x10" is 16, "007"
+        // is 7; 9007199254740993 does not fit in a JSON number
+        for (const lexical of ['abc', '1.5', '0x10', '007', '+7', '', ' 42', '9007199254740993'])
+            expect(jsonldValueOf(lexical, 'integer'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'integer' })
+    })
+
+    it('writes an integer it can write as a JSON number', () => {
+        expect(jsonldValueOf('42', 'integer')).to.equal(42)
+        expect(jsonldValueOf('-7', 'integer')).to.equal(-7)
+        expect(jsonldValueOf('0', 'integer')).to.equal(0)
+    })
+
+    it('keeps a double whose lexical form is not a Turtle DOUBLE token', () => {
+        // parseFloat: "INF" and "NaN" are not JSON numbers, "1" is 1, and a
+        // JSON number carries no xsd:double datatype
+        for (const lexical of ['1.5', '0.123', '1', 'NaN', 'INF', '-INF', 'abc'])
+            expect(jsonldValueOf(lexical, 'double'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'double' })
+    })
+
+    it('keeps a Turtle DOUBLE token as it always was', () => {
+        for (const lexical of ['3.141e0', '1.0e10', '.5e1', '1.e5'])
+            expect(jsonldValueOf(lexical, 'double'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'double' })
+    })
+
+    it('leaves decimals and booleans alone', () => {
+        expect(jsonldValueOf('5', 'decimal'))
+            .to.eql({ '@value': '5', '@type': 'xsd:decimal' })
+        expect(jsonldValueOf('12.0', 'decimal'))
+            .to.eql({ '@value': '12.0', '@type': XSD + 'decimal' })
+        expect(jsonldValueOf('yes', 'boolean'))
+            .to.eql({ '@value': 'yes', '@type': 'xsd:boolean' })
+        expect(jsonldValueOf('true', 'boolean')).to.equal(true)
+    })
+
+    describe('read back with parse', () => {
+        const roundTrip = async (lexical, datatype) => {
+            const doc = sym('https://example.net/doc')
+            const kb = graph()
+            kb.add(st(
+                sym('https://subject.example'),
+                sym('https://predicate.example/p'),
+                lit(lexical, undefined, sym(XSD + datatype)),
+                doc
+            ))
+            const jsonld = serialize(doc, kb, null, JSONLD)
+            const back = graph()
+            await new Promise((resolve, reject) => {
+                parse(jsonld, back, doc.uri, JSONLD, (err) => err ? reject(err) : resolve())
+            })
+            const term = back.statements[0].object
+            return `${term.value}^^${term.datatype.value}`
+        }
+
+        const cases = [
+            ['integer', ['42', '-7', '007', '+7', '9007199254740993', 'abc', '1.5', '0x10']],
+            ['double', ['3.141e0', '.5e1', '1.e5', '1.5', '1', 'NaN', 'INF', '-INF', 'abc']],
+            ['decimal', ['12.0', '5', '2.', '.5']],
+        ]
+        for (const [datatype, lexicalForms] of cases) {
+            for (const lexical of lexicalForms) {
+                it(`keeps "${lexical}"^^xsd:${datatype}`, async () => {
+                    expect(await roundTrip(lexical, datatype))
+                        .to.equal(`${lexical}^^${XSD}${datatype}`)
+                })
+            }
+        }
+    })
+})

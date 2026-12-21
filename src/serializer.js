@@ -21,6 +21,53 @@ const INTEGER_TOKEN = /^[+-]?[0-9]+$/
 const DECIMAL_TOKEN = /^[+-]?[0-9]*\.[0-9]+$/
 const DOUBLE_TOKEN = /^[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)[eE][+-]?[0-9]+$/
 
+const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer'
+const XSD_DOUBLE = 'http://www.w3.org/2001/XMLSchema#double'
+
+// ttl2jsonld reads the Turtle text and turns an xsd:integer into a JSON number
+// with parseInt, and an xsd:double with parseFloat when it is written quoted.
+// A JSON number keeps neither the lexical form nor, for a double, the
+// datatype: parseInt("abc") is NaN, which JSON has not and writes null;
+// 9007199254740993 becomes 9007199254740992; an integer "1.5" becomes 1; a
+// double "INF" becomes null. Those literals are kept out of its hands: they
+// are written as marker strings and each marker is given back its literal.
+function lostAsJsonNumber (term) {
+  if (term.termType !== 'Literal' || !term.datatype) return false
+  const uri = term.datatype.value
+  if (uri === XSD_INTEGER) return String(parseInt(term.value, 10)) !== term.value
+  if (uri === XSD_DOUBLE) return !DOUBLE_TOKEN.test(term.value)
+  return false
+}
+
+// A marker no literal of the statements starts with
+function jsonldMarkerPrefix (sts) {
+  let prefix = 'rdflib-jsonld-literal-'
+  const values = sts.map((statement) => statement.object.value)
+    .filter((value) => typeof value === 'string')
+  while (values.some((value) => value.startsWith(prefix))) prefix += 'x'
+  return prefix
+}
+
+// Give each marker its literal back: the lexical form as the value, the
+// datatype as @type, which is how JSON-LD writes a term JSON has no number for
+function restoreJsonldLiterals (json, markers) {
+  if (typeof json === 'string') {
+    const term = markers.get(json)
+    return term ? { '@value': term.value, '@type': term.datatype.value } : json
+  }
+  if (Array.isArray(json)) {
+    return json.map((item) => restoreJsonldLiterals(item, markers))
+  }
+  if (json === null || typeof json !== 'object') return json
+  const out = {}
+  for (const key of Object.keys(json)) {
+    // a marker is a literal value, never an @id or a @context entry
+    out[key] = (key === '@id' || key === '@context')
+      ? json[key] : restoreJsonldLiterals(json[key], markers)
+  }
+  return out
+}
+
 export default function createSerializer(store) {
   return new Serializer(store)
 };
@@ -1070,9 +1117,22 @@ export class Serializer {
         }
       }
     } */
-    const turtleDoc = this.statementsToN3(sts)
+    const markers = new Map() // marker -> the literal it stands for
+    const prefix = jsonldMarkerPrefix(sts)
+    const guarded = sts.map((statement) => {
+      if (!lostAsJsonNumber(statement.object)) return statement
+      const marker = prefix + markers.size
+      markers.set(marker, statement.object)
+      const copy = Object.assign(
+        Object.create(Object.getPrototypeOf(statement)), statement)
+      copy.object = this.rdfFactory.literal(marker)
+      return copy
+    })
+    const turtleDoc = this.statementsToN3(guarded)
     const jsonldObj = ttl2jsonld.parse(turtleDoc)
-    return JSON.stringify(jsonldObj, null, 2)
+    const restored = markers.size
+      ? restoreJsonldLiterals(jsonldObj, markers) : jsonldObj
+    return JSON.stringify(restored, null, 2)
   }
 
 }
