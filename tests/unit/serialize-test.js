@@ -289,14 +289,14 @@ example:subject schema2:predicate 123e-2 .
 
         it('decimals: a Turtle DECIMAL token is written as it is, anything else verbosely', () => {
             // 5, 2. and +5 are decimals in value, not Turtle DECIMAL tokens
-            for (const token of ['3.14', '-0.5', '.5', '1.0', '+5.0'])
+            for (const token of ['3.14', '-0.5', '.5', '+.5', '1.0', '+5.0'])
                 expect(ttlOf(token, 'decimal')).to.equal(native(token))
             for (const lexical of ['5', '2.', '+5', '1.2.3', 'abc', '.', '1e5'])
                 expect(ttlOf(lexical, 'decimal')).to.equal(verbose(`"${lexical}"^^xsd:decimal`))
         })
 
         it('doubles: a Turtle DOUBLE token (with an exponent) is written as it is, anything else verbosely', () => {
-            for (const token of ['1.0e10', '1E5', '-3.14e-2', '.5e1', '0.123e2'])
+            for (const token of ['1.0e10', '1E5', '-3.14e-2', '.5e1', '1.e5', '0.123e2'])
                 expect(ttlOf(token, 'double')).to.equal(native(token))
             for (const lexical of ['1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3'])
                 expect(ttlOf(lexical, 'double')).to.equal(verbose(`"${lexical}"^^xsd:double`))
@@ -322,12 +322,10 @@ example:subject schema2:predicate 123e-2 .
             const term = back.statements[0].object
             return `${term.value}^^${term.datatype.value}`
         }
-        // .5 and .5e1, tokens the serializer writes as they are, are left out: the
-        // parser does not read a number without a leading digit yet.
         const cases = [
             ['integer', ['42', '-7', '+3', '007', '9007199254740993', 'abc', '1.5', '', '0x10']],
-            ['decimal', ['3.14', '-0.5', '1.0', '+5.0', '5', '2.', '+5', '1.2.3', 'abc', '.', '1e5']],
-            ['double', ['1.0e10', '1E5', '-3.14e-2', '0.123e2', '1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3']],
+            ['decimal', ['3.14', '-0.5', '.5', '+.5', '1.0', '+5.0', '5', '2.', '+5', '1.2.3', 'abc', '.', '1e5']],
+            ['double', ['1.0e10', '1E5', '-3.14e-2', '.5e1', '1.e5', '0.123e2', '1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3']],
         ]
         for (const [datatype, lexicalForms] of cases) {
             for (const lexical of lexicalForms) {

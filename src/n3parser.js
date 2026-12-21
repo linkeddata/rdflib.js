@@ -209,7 +209,12 @@ var eol = new RegExp("^[ \\t]*(#[^\\n]*)?\\r?\\n", 'g')
 var eof = new RegExp("^[ \\t]*(#[^\\n]*)?$", 'g')
 var ws = new RegExp("^[ \\t]*", 'g')
 var signed_integer = new RegExp("^[-+]?[0-9]+", 'g')
-var number_syntax = new RegExp("^([-+]?[0-9]+)(\\.[0-9]+)?([eE][-+]?[0-9]+)?", 'g')
+// A number as Turtle writes it (Turtle 1.1, 6.5): INTEGER [+-]?[0-9]+,
+// DECIMAL [+-]?[0-9]*\.[0-9]+ - a leading dot is allowed, .5 - and DOUBLE one
+// of those with an exponent, so .5e1 and 1.e5 too. The exponent form is tried
+// first and the integer last, so that "5." stays an integer and the dot that
+// follows it, the statement terminator.
+var number_syntax = new RegExp("^([-+]?(?:[0-9]+\\.[0-9]*|\\.[0-9]+|[0-9]+)[eE][-+]?[0-9]+|[-+]?[0-9]*\\.[0-9]+|[-+]?[0-9]+)", 'g')
 var datetime_syntax = new RegExp('^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9](T[0-9][0-9]:[0-9][0-9](:[0-9][0-9](\\.[0-9]*)?)?)?Z?')
 
 // Reused in tight loops to detect whitespace or comment after a dot
@@ -224,6 +229,12 @@ var langcode = new RegExp("^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*", 'g')
 function dotTerminatesName(str, i) {
     var next = str.charAt(i + 1)
     return next === '' || wsOrHash.test(next)
+}
+
+// Returns true when the dot at position i starts a number (.5, .5e1) rather
+// than ending a name or a statement
+function digitFollows(str, i) {
+    return /[0-9]/.test(str.charAt(i + 1))
 }
 
 function createSinkParser(store, openFormula, thisDoc, baseURI, genPrefix, metaURI, flags, why) {
@@ -1379,7 +1390,7 @@ export class SinkParser {
                 var i = j
             }
             var ch = str.charAt(i)
-            if (("-+0987654321".indexOf(ch) >= 0)) {
+            if ((("-+0987654321".indexOf(ch) >= 0) || (ch == "." && digitFollows(str, i)))) {
 
                 datetime_syntax.lastIndex = 0
                 var m = datetime_syntax.exec(str.slice(i))

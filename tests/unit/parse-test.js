@@ -50,6 +50,33 @@ describe('Parse', () => {
         ].sort())
       })
 
+      it('parses numbers that start with a dot, and a dot before the exponent', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            .5, +.5, -.5, .5e1, 1.e5, 5.0 .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '+.5^^xsd:decimal',
+          '-.5^^xsd:decimal',
+          '.5^^xsd:decimal',
+          '.5e1^^xsd:double',
+          '1.e5^^xsd:double',
+          '5.0^^xsd:decimal'
+        ].sort())
+      })
+
+      it('reads the dot after an integer as the statement terminator', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + '<https://example.com/s> schema:p 5.'
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        expect(store.statements.length).to.equal(1)
+        expect(store.statements[0].object.value).to.equal('5')
+        expect(store.statements[0].object.datatype.value)
+          .to.equal('http://www.w3.org/2001/XMLSchema#integer')
+      })
+
       it('parses a language tag ', () => {
 
         let base = 'https://www.wikidata.org/wiki/Special:EntityData/Q2005.ttl'
