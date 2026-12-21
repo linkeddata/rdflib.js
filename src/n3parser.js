@@ -916,12 +916,14 @@ export class SinkParser {
         }
         var j = this.tok("true", str, i)
         if ((j >= 0)) {
-            res.push(true)
+            // The keyword is the term: true and false, not 1 and 0
+            // (RDF 1.1 term equality is on the lexical form, issue #147)
+            res.push(this._store.literal("true", this._store.sym(BOOLEAN_DATATYPE)))
             return j
         }
         var j = this.tok("false", str, i)
         if ((j >= 0)) {
-            res.push(false)
+            res.push(this._store.literal("false", this._store.sym(BOOLEAN_DATATYPE)))
             return j
         }
         if ((subj == null)) {

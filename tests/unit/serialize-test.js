@@ -271,12 +271,11 @@ example:subject schema2:predicate 123e-2 .
 
 `
 
-        it('booleans: true, false, 1 and 0 are written as true and false, other lexical forms verbosely', () => {
+        it('booleans: true and false are Turtle tokens, 1 and 0 are quoted', () => {
             expect(ttlOf('true', 'boolean')).to.equal(nativeWord('true'))
             expect(ttlOf('false', 'boolean')).to.equal(nativeWord('false'))
-            expect(ttlOf('1', 'boolean')).to.equal(nativeWord('true'))
-            expect(ttlOf('0', 'boolean')).to.equal(nativeWord('false'))
-            for (const lexical of ['yes', 'TRUE', '2', '', '01'])
+            // 1 and 0 are xsd:boolean lexical forms, not Turtle boolean tokens
+            for (const lexical of ['1', '0', 'yes', 'TRUE', '2', '', '01'])
                 expect(ttlOf(lexical, 'boolean')).to.equal(verbose(`"${lexical}"^^xsd:boolean`))
         })
 
@@ -303,7 +302,7 @@ example:subject schema2:predicate 123e-2 .
         })
     })
 
-    describe('numeric literals keep their lexical form through serialize and parse', () => {
+    describe('literals keep their lexical form through serialize and parse', () => {
         const XSD = 'http://www.w3.org/2001/XMLSchema#'
         const roundTrip = (lexical, datatype) => {
             const doc = sym("https://example.net/doc")
@@ -323,6 +322,7 @@ example:subject schema2:predicate 123e-2 .
             return `${term.value}^^${term.datatype.value}`
         }
         const cases = [
+            ['boolean', ['true', 'false', '1', '0', 'yes', 'TRUE', '']],
             ['integer', ['42', '-7', '+3', '007', '9007199254740993', 'abc', '1.5', '', '0x10']],
             ['decimal', ['3.14', '-0.5', '.5', '+.5', '1.0', '+5.0', '5', '2.', '+5', '1.2.3', 'abc', '.', '1e5']],
             ['double', ['1.0e10', '1E5', '-3.14e-2', '.5e1', '1.e5', '0.123e2', '1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3']],

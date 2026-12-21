@@ -639,8 +639,11 @@ export class Serializer {
               return val
 
             case 'http://www.w3.org/2001/XMLSchema#boolean':
-              if (val === 'true' || val === '1') return 'true'
-              if (val === 'false' || val === '0') return 'false'
+              // true and false are the Turtle boolean tokens; 1 and 0 are
+              // valid xsd:boolean lexical forms but no Turtle token, so they
+              // are written quoted, as n3.js writes them
+              if (val === 'true') return 'true'
+              if (val === 'false') return 'false'
               break
           }
         }

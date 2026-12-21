@@ -67,6 +67,23 @@ describe('Parse', () => {
         ].sort())
       })
 
+      it('keeps the lexical form of boolean literals', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            true, false, "1"^^<http://www.w3.org/2001/XMLSchema#boolean>,
+            "yes"^^<http://www.w3.org/2001/XMLSchema#boolean> .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        // true and false stay true and false, they are not 1 and 0
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '1^^xsd:boolean',
+          'false^^xsd:boolean',
+          'true^^xsd:boolean',
+          'yes^^xsd:boolean'
+        ].sort())
+      })
+
       it('reads the dot after an integer as the statement terminator', () => {
         const store = DataFactory.graph()
         const content = prefixes + '<https://example.com/s> schema:p 5.'

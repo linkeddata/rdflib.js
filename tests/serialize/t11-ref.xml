@@ -52,8 +52,8 @@
         <str:title>I have a dream</str:title>
     </str:Speech>
     <rdf:Description rdf:about="/structures.n3#ZooReading1">
-        <str:boolDisabled rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">0</str:boolDisabled>
-        <str:boolEnabled rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">1</str:boolEnabled>
+        <str:boolDisabled rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</str:boolDisabled>
+        <str:boolEnabled rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</str:boolEnabled>
         <str:date rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2015-02-28</str:date>
         <str:decBig rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">1234567890.99</str:decBig>
         <str:decBigNegative rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">-1234567890.99</str:decBigNegative>
