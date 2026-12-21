@@ -34,16 +34,33 @@ const XSD_DOUBLE = 'http://www.w3.org/2001/XMLSchema#double'
 function lostAsJsonNumber (term) {
   if (term.termType !== 'Literal' || !term.datatype) return false
   const uri = term.datatype.value
-  if (uri === XSD_INTEGER) return String(parseInt(term.value, 10)) !== term.value
+  if (uri === XSD_INTEGER) {
+    const number = parseInt(term.value, 10)
+    // a JSON number is a double: past 2^53 it holds a rounded integer, and
+    // String(number) can even give the lexical form back, as for
+    // 1000000000000000100, where number + 1 === number
+    return !Number.isSafeInteger(number) || String(number) !== term.value
+  }
   if (uri === XSD_DOUBLE) return !DOUBLE_TOKEN.test(term.value)
   return false
+}
+
+// The literal values of a term, through collections and nested graphs too
+function literalValues (term, out = []) {
+  if (!term) return out
+  if (typeof term.value === 'string') out.push(term.value)
+  if (term.termType === 'Collection') {
+    term.elements.forEach((element) => literalValues(element, out))
+  } else if (term.termType === 'Graph') {
+    term.statements.forEach((statement) => literalValues(statement.object, out))
+  }
+  return out
 }
 
 // A marker no literal of the statements starts with
 function jsonldMarkerPrefix (sts) {
   let prefix = 'rdflib-jsonld-literal-'
-  const values = sts.map((statement) => statement.object.value)
-    .filter((value) => typeof value === 'string')
+  const values = sts.flatMap((statement) => literalValues(statement.object))
   while (values.some((value) => value.startsWith(prefix))) prefix += 'x'
   return prefix
 }
@@ -1127,16 +1144,43 @@ export class Serializer {
     } */
     const markers = new Map() // marker -> the literal it stands for
     const prefix = jsonldMarkerPrefix(sts)
-    const guarded = sts.map((statement) => {
-      if (!lostAsJsonNumber(statement.object)) return statement
+    // statementsToN3 writes a Collection from its elements and a nested Graph
+    // from its statements, so a guarded literal can sit deeper than the
+    // object: guard the whole term, copying what holds a marker
+    const guard = (term) => {
+      if (term.termType === 'Collection') {
+        const elements = term.elements.map(guard)
+        if (elements.every((element, i) => element === term.elements[i])) return term
+        const copy = Object.assign(Object.create(Object.getPrototypeOf(term)), term)
+        copy.elements = elements
+        return copy
+      }
+      if (term.termType === 'Graph') {
+        const statements = guardStatements(term.statements)
+        if (statements === term.statements) return term
+        const copy = Object.assign(Object.create(Object.getPrototypeOf(term)), term)
+        copy.statements = statements
+        return copy
+      }
+      if (!lostAsJsonNumber(term)) return term
       const marker = prefix + markers.size
-      markers.set(marker, statement.object)
-      const copy = Object.assign(
-        Object.create(Object.getPrototypeOf(statement)), statement)
-      copy.object = this.rdfFactory.literal(marker)
-      return copy
-    })
-    const turtleDoc = this.statementsToN3(guarded)
+      markers.set(marker, term)
+      return this.rdfFactory.literal(marker)
+    }
+    const guardStatements = (statements) => {
+      let changed = false
+      const guarded = statements.map((statement) => {
+        const object = guard(statement.object)
+        if (object === statement.object) return statement
+        changed = true
+        const copy = Object.assign(
+          Object.create(Object.getPrototypeOf(statement)), statement)
+        copy.object = object
+        return copy
+      })
+      return changed ? guarded : statements
+    }
+    const turtleDoc = this.statementsToN3(guardStatements(sts))
     const jsonldObj = ttl2jsonld.parse(turtleDoc)
     const restored = markers.size
       ? restoreJsonldLiterals(jsonldObj, markers) : jsonldObj

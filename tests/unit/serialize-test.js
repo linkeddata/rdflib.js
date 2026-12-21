@@ -753,10 +753,44 @@ describe('serialize application/ld+json', () => {
                 .to.eql({ '@value': lexical, '@type': XSD + 'integer' })
     })
 
+    it('keeps an integer past 2^53 even when String(number) gives it back', () => {
+        // 1000000000000000100 rounds to a double where number + 1 === number,
+        // and String(number) is the lexical form again
+        for (const lexical of ['1000000000000000100', '9007199254740992'])
+            expect(jsonldValueOf(lexical, 'integer'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'integer' })
+    })
+
     it('writes an integer it can write as a JSON number', () => {
         expect(jsonldValueOf('42', 'integer')).to.equal(42)
         expect(jsonldValueOf('-7', 'integer')).to.equal(-7)
         expect(jsonldValueOf('0', 'integer')).to.equal(0)
+        expect(jsonldValueOf('9007199254740991', 'integer')).to.equal(9007199254740991)
+    })
+
+    it('guards literals nested in a collection', () => {
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        const list = kb.rdfFactory.collection([
+            lit('abc', undefined, sym(XSD + 'integer')),
+            lit('42', undefined, sym(XSD + 'integer')),
+            lit('9007199254740993', undefined, sym(XSD + 'integer')),
+        ])
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            list,
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        const value = Object.entries(jsonld).find(([key]) => !key.startsWith('@'))[1]
+        expect(value).to.eql({
+            '@list': [
+                { '@value': 'abc', '@type': XSD + 'integer' },
+                42,
+                { '@value': '9007199254740993', '@type': XSD + 'integer' }
+            ]
+        })
     })
 
     it('keeps a double whose lexical form is not a Turtle DOUBLE token', () => {
