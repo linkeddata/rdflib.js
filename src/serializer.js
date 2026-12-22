@@ -230,12 +230,14 @@ export class Serializer {
     }
 
     var roots = []
+    const candidates = []
     for (var xNT in subjects) {
       if (!subjects.hasOwnProperty(xNT)) continue
       var y = this.fromStr(xNT)
       if ((y.termType !== 'BlankNode') || !incoming[y] || (incoming[y].length !== 1)) {
         roots.push(y)
-        continue
+      } else {
+        candidates.push(y)
       }
     }
     this.incoming = incoming // Keep for serializing @@ Bug for nested formulas
@@ -244,6 +246,27 @@ export class Serializer {
     var rootsHash = {}
     for (var k = 0; k < roots.length; k++) {
       rootsHash[roots[k].toNT()] = true
+    }
+
+    // Follow single incoming arcs backwards. A repeated node on the
+    // current path starts a cycle; any preceding nodes are just a tail.
+    const visited = new Set()
+    for (const start of candidates) {
+      if (visited.has(start.toNT())) continue
+      const path = new Set()
+      let node = start
+      while (node.termType === 'BlankNode' && !visited.has(node.toNT()) &&
+             incoming[node] && incoming[node].length === 1) {
+        visited.add(node.toNT())
+        path.add(node.toNT())
+        node = incoming[node][0]
+      }
+      while (path.has(node.toNT())) {
+        roots.push(node)
+        rootsHash[node.toNT()] = true
+        path.delete(node.toNT())
+        node = incoming[node][0]
+      }
     }
     return {'roots': roots, 'subjects': subjects,
     'rootsHash': rootsHash, 'incoming': incoming}
@@ -266,6 +289,9 @@ export class Serializer {
     // Empty local name is valid (e.g., ex: for http://example.com/)
     if (local.length === 0) return true
     
+    // Cannot start with a dot or a hyphen
+    if (local[0] === '.' || local[0] === '-') return false
+
     // Cannot end with a dot
     if (local[local.length - 1] === '.') return false
     
@@ -897,9 +923,14 @@ export class Serializer {
         t = qname(pred)
         switch (st.object.termType) {
           case 'BlankNode':
-            if (stats.incoming[st.object].length === 1) { // there should always be something in the incoming array for a bnode
-              results = results.concat(['<' + t + ' rdf:parseType="Resource">',
-                subjectXMLTree(st.object, stats),
+            // there should always be something in the incoming array for a bnode
+            if (stats.incoming[st.object].length === 1 && !stats.rootsHash[st.object.toNT()]) {
+              // A nested description already introduces a node. Only an empty
+              // blank node needs parseType="Resource" to introduce one.
+              const nested = subjectXMLTree(st.object, stats)
+              const attrs = nested.length ? '' : ' rdf:parseType="Resource"'
+              results = results.concat(['<' + t + attrs + '>',
+                nested,
                 '</' + t + '>'])
             } else {
               results = results.concat(['<' + t + ' rdf:nodeID="' +
@@ -933,7 +964,8 @@ export class Serializer {
 
       var attrs = ''
       if (subject.termType === 'BlankNode') {
-        if (!stats.incoming[subject] || stats.incoming[subject].length !== 1) { // not an anonymous bnode
+        if (!stats.incoming[subject] || stats.incoming[subject].length !== 1 ||
+          stats.rootsHash[subject.toNT()]) { // not an anonymous bnode
           attrs = ' rdf:nodeID="' + subject.toNT().slice(2) + '"'
         }
       } else {
