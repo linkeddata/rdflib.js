@@ -142,4 +142,34 @@ SyntaxError: Unexpected token`)
       })
     })
   })
+
+  describe('Given a JSON-LD resource whose context lives on another host, over https', () => {
+    const uri = 'http://localhost/with-remote-context.jsonld'
+    const contextUrl = 'https://contexts.example/person.jsonld'
+    let contextRequested
+
+    beforeEach(() => {
+      contextRequested = false
+      nock('https://contexts.example').get('/person.jsonld').reply(function () {
+        contextRequested = true
+        return [200, { '@context': { name: 'http://xmlns.com/foaf/0.1/name' } }, {
+          'Content-Type': 'application/ld+json'
+        }]
+      })
+      nock('http://localhost').get('/with-remote-context.jsonld').reply(200, {
+        '@context': contextUrl,
+        '@id': 'http://example.org/john',
+        name: 'John Lennon'
+      }, { 'Content-Type': 'application/ld+json' })
+    })
+
+    it('then the context is dereferenced and the triples are parsed', async () => {
+      const store = rdf.graph()
+      const fetcher = rdf.fetcher(store)
+      await fetcher.load(uri)
+      expect(contextRequested).to.equal(true)
+      const name = store.any(rdf.sym('http://example.org/john'), rdf.sym('http://xmlns.com/foaf/0.1/name'))
+      expect(name.value).to.equal('John Lennon')
+    })
+  })
 })

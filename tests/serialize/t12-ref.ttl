@@ -22,9 +22,9 @@
     :decBigNegative -1234567890.99;
     :decWithPoint 10.0;
     :decWithPointNegative -10.0;
-    :floatBig 3.14159e+100;
-    :floatOne 1.0e0;
-    :floatSmallNegative -0.0000016507e0;
+    :floatBig 3.14159e100;
+    :floatOne 1e0;
+    :floatSmallNegative -1.6507e-6;
     :floatTen 10.0e0;
     :intBig 1234567890;
     :intCount 16;

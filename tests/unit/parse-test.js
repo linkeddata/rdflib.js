@@ -33,6 +33,67 @@ function dumpStore(store) {
 describe('Parse', () => {
   describe('ttl', () => {
     describe('literals', () => {
+      it('keeps the lexical form of numeric literals', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            9007199254740993, +7, 007, 1.0, 2.50, 1E3 .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '+7^^xsd:integer',
+          '007^^xsd:integer',
+          '1.0^^xsd:decimal',
+          '1E3^^xsd:double',
+          '2.50^^xsd:decimal',
+          '9007199254740993^^xsd:integer'
+        ].sort())
+      })
+
+      it('parses numbers that start with a dot, and a dot before the exponent', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            .5, +.5, -.5, .5e1, 1.e5, 5.0 .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '+.5^^xsd:decimal',
+          '-.5^^xsd:decimal',
+          '.5^^xsd:decimal',
+          '.5e1^^xsd:double',
+          '1.e5^^xsd:double',
+          '5.0^^xsd:decimal'
+        ].sort())
+      })
+
+      it('keeps the lexical form of boolean literals', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + `<https://example.com/s> schema:p
+            true, false, "1"^^<http://www.w3.org/2001/XMLSchema#boolean>,
+            "yes"^^<http://www.w3.org/2001/XMLSchema#boolean> .`
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        const termOf = (st) =>
+          st.object.value + '^^' + st.object.datatype.value.replace('http://www.w3.org/2001/XMLSchema#', 'xsd:')
+        // true and false stay true and false, they are not 1 and 0
+        expect(store.statements.map(termOf).sort()).to.eql([
+          '1^^xsd:boolean',
+          'false^^xsd:boolean',
+          'true^^xsd:boolean',
+          'yes^^xsd:boolean'
+        ].sort())
+      })
+
+      it('reads the dot after an integer as the statement terminator', () => {
+        const store = DataFactory.graph()
+        const content = prefixes + '<https://example.com/s> schema:p 5.'
+        parse(content, store, 'https://example.com/', 'text/turtle')
+        expect(store.statements.length).to.equal(1)
+        expect(store.statements[0].object.value).to.equal('5')
+        expect(store.statements[0].object.datatype.value)
+          .to.equal('http://www.w3.org/2001/XMLSchema#integer')
+      })
+
       it('parses a language tag ', () => {
 
         let base = 'https://www.wikidata.org/wiki/Special:EntityData/Q2005.ttl'
