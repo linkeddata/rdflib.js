@@ -1,4 +1,27 @@
 import {arrayToStatements} from './utils'
+import crossFetch from 'cross-fetch'
+
+/**
+ * Fetches a remote JSON-LD context.
+ *
+ * jsonld's own document loader hands an `https.Agent` to
+ * `@digitalbazaar/http-client` for every https URL, and that client turns it
+ * into a dispatcher built by the `undici` npm package. Node 26 bundles undici 8
+ * and its fetch refuses a dispatcher built by undici 6 (`invalid onError
+ * method`), so on Node 26 no remote context served over https could be
+ * dereferenced. Fetching through cross-fetch keeps clear of that, and works
+ * the same in a browser, where the context has to be CORS readable anyway.
+ */
+async function documentLoader(url) {
+  const response = await crossFetch(url, {
+    headers: {accept: 'application/ld+json, application/json'}
+  })
+  if (!response.ok) {
+    throw new Error(`Could not load the JSON-LD context <${url}>: ${response.status} ${response.statusText}`)
+  }
+  const document = await response.json()
+  return {contextUrl: null, documentUrl: response.url || url, document}
+}
 
 /**
  * Parses json-ld formatted JS objects to a rdf Term.
@@ -75,7 +98,10 @@ export default async function jsonldParser(str, kb, base) {
   // Browser ESM: jsonld.default.flatten
   // Node.js CommonJS: jsonld.flatten
   const jsonldLib = jsonld.default || jsonld
-  const flattened = await jsonldLib.flatten(JSON.parse(str), null, {base: baseString})
+  const flattened = await jsonldLib.flatten(JSON.parse(str), null, {
+    base: baseString,
+    documentLoader
+  })
   return flattened.reduce((store, flatResource) => processResource(store, base, flatResource), kb)
 }
 
