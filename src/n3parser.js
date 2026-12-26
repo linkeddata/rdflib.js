@@ -209,7 +209,12 @@ var eol = new RegExp("^[ \\t]*(#[^\\n]*)?\\r?\\n", 'g')
 var eof = new RegExp("^[ \\t]*(#[^\\n]*)?$", 'g')
 var ws = new RegExp("^[ \\t]*", 'g')
 var signed_integer = new RegExp("^[-+]?[0-9]+", 'g')
-var number_syntax = new RegExp("^([-+]?[0-9]+)(\\.[0-9]+)?([eE][-+]?[0-9]+)?", 'g')
+// A number as Turtle writes it (Turtle 1.1, 6.5): INTEGER [+-]?[0-9]+,
+// DECIMAL [+-]?[0-9]*\.[0-9]+ - a leading dot is allowed, .5 - and DOUBLE one
+// of those with an exponent, so .5e1 and 1.e5 too. The exponent form is tried
+// first and the integer last, so that "5." stays an integer and the dot that
+// follows it, the statement terminator.
+var number_syntax = new RegExp("^([-+]?(?:[0-9]+\\.[0-9]*|\\.[0-9]+|[0-9]+)[eE][-+]?[0-9]+|[-+]?[0-9]*\\.[0-9]+|[-+]?[0-9]+)", 'g')
 var datetime_syntax = new RegExp('^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9](T[0-9][0-9]:[0-9][0-9](:[0-9][0-9](\\.[0-9]*)?)?)?Z?')
 
 // Reused in tight loops to detect whitespace or comment after a dot
@@ -224,6 +229,12 @@ var langcode = new RegExp("^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*", 'g')
 function dotTerminatesName(str, i) {
     var next = str.charAt(i + 1)
     return next === '' || wsOrHash.test(next)
+}
+
+// Returns true when the dot at position i starts a number (.5, .5e1) rather
+// than ending a name or a statement
+function digitFollows(str, i) {
+    return /[0-9]/.test(str.charAt(i + 1))
 }
 
 function createSinkParser(store, openFormula, thisDoc, baseURI, genPrefix, metaURI, flags, why) {
@@ -905,12 +916,14 @@ export class SinkParser {
         }
         var j = this.tok("true", str, i)
         if ((j >= 0)) {
-            res.push(true)
+            // The keyword is the term: true and false, not 1 and 0
+            // (RDF 1.1 term equality is on the lexical form, issue #147)
+            res.push(this._store.literal("true", this._store.sym(BOOLEAN_DATATYPE)))
             return j
         }
         var j = this.tok("false", str, i)
         if ((j >= 0)) {
-            res.push(false)
+            res.push(this._store.literal("false", this._store.sym(BOOLEAN_DATATYPE)))
             return j
         }
         if ((subj == null)) {
@@ -1379,7 +1392,7 @@ export class SinkParser {
                 var i = j
             }
             var ch = str.charAt(i)
-            if (("-+0987654321".indexOf(ch) >= 0)) {
+            if ((("-+0987654321".indexOf(ch) >= 0) || (ch == "." && digitFollows(str, i)))) {
 
                 datetime_syntax.lastIndex = 0
                 var m = datetime_syntax.exec(str.slice(i))
@@ -1400,15 +1413,20 @@ export class SinkParser {
                         throw BadSyntax(this._thisDoc, this.lines, str, i, "Bad number or date syntax")
                     }
                     j =  ( i + number_syntax.lastIndex ) 
-                    var val = str.slice( i, j)
-                    if ((val.indexOf("e") >= 0)) {
-                        res.push(this._store.literal(parseFloat(val), this._store.sym(FLOAT_DATATYPE)))
+                    var val = str.slice(i, j)
+                    // The token is the term: keep its lexical form, as for dates above
+                    // (RDF 1.1 term equality is on the lexical form). parseInt and
+                    // parseFloat round an integer past 2^53 (9007199254740993 to
+                    // 9007199254740992) and drop a leading '+' or zeros (+7, 007 to 7)
+                    // and trailing fractional zeros (2.50 to 2.5).
+                    if (/[eE]/.test(val)) {
+                        res.push(this._store.literal(val, this._store.sym(FLOAT_DATATYPE)))
                     }
-                    else if ((str.slice( i, j).indexOf(".") >= 0)) {
-                        res.push(this._store.literal(parseFloat(val), this._store.sym(DECIMAL_DATATYPE)))
+                    else if (val.indexOf(".") >= 0) {
+                        res.push(this._store.literal(val, this._store.sym(DECIMAL_DATATYPE)))
                     }
                     else {
-                        res.push(this._store.literal(parseInt(val), this._store.sym(INTEGER_DATATYPE)))
+                        res.push(this._store.literal(val, this._store.sym(INTEGER_DATATYPE)))
                     }
                 };
                 return j // Where we have got up to

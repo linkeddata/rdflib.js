@@ -40,7 +40,7 @@ describe('serialize text/turtle', () => {
 `)
         })
 
-        it('appends e0 for strings typed as xsd:double', () => {
+        it('writes "0.123" typed as xsd:double verbosely: no exponent, so no Turtle DOUBLE', () => {
             const doc = sym("https://example.net/doc")
             const statement = st(
                 sym('https://subject.example'),
@@ -52,13 +52,14 @@ describe('serialize text/turtle', () => {
             kb.add(statement)
             const result = serialize(doc, kb, null, 'text/turtle')
             expect(result).to.equal(`@prefix : </doc#>.
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
 
-<https://subject.example> <https://predicate.example> 0.123e0 .
+<https://subject.example> <https://predicate.example> "0.123"^^xsd:double.
 
 `)
         })
 
-        it('adds .0 and e0 for strings containing an integer', () => {
+        it('writes "123" typed as xsd:double verbosely: an integer is no Turtle DOUBLE', () => {
             const doc = sym("https://example.net/doc")
             const statement = st(
                 sym('https://subject.example'),
@@ -70,8 +71,9 @@ describe('serialize text/turtle', () => {
             kb.add(statement)
             const result = serialize(doc, kb, null, 'text/turtle')
             expect(result).to.equal(`@prefix : </doc#>.
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
 
-<https://subject.example> <https://predicate.example> 123.0e0 .
+<https://subject.example> <https://predicate.example> "123"^^xsd:double.
 
 `)
         })
@@ -238,6 +240,100 @@ example:subject schema2:predicate 123e-2 .
       })
 
 
+    })
+
+    describe('native tokens and verbose literals', () => {
+        const ttlOf = (lexical, datatype) => {
+            const doc = sym("https://example.net/doc")
+            const kb = graph()
+            kb.add(st(
+                sym('https://subject.example'),
+                sym('https://predicate.example'),
+                lit(lexical, undefined, sym(`http://www.w3.org/2001/XMLSchema#${datatype}`)),
+                doc
+            ))
+            return serialize(doc, kb, null, 'text/turtle')
+        }
+        const native = (token) => `@prefix : </doc#>.
+
+<https://subject.example> <https://predicate.example> ${token} .
+
+`
+        const nativeWord = (token) => `@prefix : </doc#>.
+
+<https://subject.example> <https://predicate.example> ${token}.
+
+`
+        const verbose = (token) => `@prefix : </doc#>.
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
+
+<https://subject.example> <https://predicate.example> ${token}.
+
+`
+
+        it('booleans: true and false are Turtle tokens, 1 and 0 are quoted', () => {
+            expect(ttlOf('true', 'boolean')).to.equal(nativeWord('true'))
+            expect(ttlOf('false', 'boolean')).to.equal(nativeWord('false'))
+            // 1 and 0 are xsd:boolean lexical forms, not Turtle boolean tokens
+            for (const lexical of ['1', '0', 'yes', 'TRUE', '2', '', '01'])
+                expect(ttlOf(lexical, 'boolean')).to.equal(verbose(`"${lexical}"^^xsd:boolean`))
+        })
+
+        it('integers: a Turtle INTEGER token is written as it is, anything else verbosely', () => {
+            for (const token of ['42', '-7', '+3', '007', '9007199254740993'])
+                expect(ttlOf(token, 'integer')).to.equal(native(token))
+            for (const lexical of ['abc', '1.5', '', '0x10'])
+                expect(ttlOf(lexical, 'integer')).to.equal(verbose(`"${lexical}"^^xsd:integer`))
+        })
+
+        it('decimals: a Turtle DECIMAL token is written as it is, anything else verbosely', () => {
+            // 5, 2. and +5 are decimals in value, not Turtle DECIMAL tokens
+            for (const token of ['3.14', '-0.5', '.5', '+.5', '1.0', '+5.0'])
+                expect(ttlOf(token, 'decimal')).to.equal(native(token))
+            for (const lexical of ['5', '2.', '+5', '1.2.3', 'abc', '.', '1e5'])
+                expect(ttlOf(lexical, 'decimal')).to.equal(verbose(`"${lexical}"^^xsd:decimal`))
+        })
+
+        it('doubles: a Turtle DOUBLE token (with an exponent) is written as it is, anything else verbosely', () => {
+            for (const token of ['1.0e10', '1E5', '-3.14e-2', '.5e1', '1.e5', '0.123e2'])
+                expect(ttlOf(token, 'double')).to.equal(native(token))
+            for (const lexical of ['1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3'])
+                expect(ttlOf(lexical, 'double')).to.equal(verbose(`"${lexical}"^^xsd:double`))
+        })
+    })
+
+    describe('literals keep their lexical form through serialize and parse', () => {
+        const XSD = 'http://www.w3.org/2001/XMLSchema#'
+        const roundTrip = (lexical, datatype) => {
+            const doc = sym("https://example.net/doc")
+            const kb = graph()
+            kb.add(st(
+                sym('https://subject.example'),
+                sym('https://predicate.example'),
+                lit(lexical, undefined, sym(XSD + datatype)),
+                doc
+            ))
+            const ttl = serialize(doc, kb, null, 'text/turtle')
+            const back = graph()
+            let failure
+            parse(ttl, back, doc.uri, 'text/turtle', (err) => { failure = err })
+            if (failure) throw failure
+            const term = back.statements[0].object
+            return `${term.value}^^${term.datatype.value}`
+        }
+        const cases = [
+            ['boolean', ['true', 'false', '1', '0', 'yes', 'TRUE', '']],
+            ['integer', ['42', '-7', '+3', '007', '9007199254740993', 'abc', '1.5', '', '0x10']],
+            ['decimal', ['3.14', '-0.5', '.5', '+.5', '1.0', '+5.0', '5', '2.', '+5', '1.2.3', 'abc', '.', '1e5']],
+            ['double', ['1.0e10', '1E5', '-3.14e-2', '.5e1', '1.e5', '0.123e2', '1', '1.5', '0.123', '123', 'NaN', 'INF', '-INF', 'abc', '1.2.3']],
+        ]
+        for (const [datatype, lexicalForms] of cases) {
+            for (const lexical of lexicalForms) {
+                it(`keeps "${lexical}"^^xsd:${datatype}`, () => {
+                    expect(roundTrip(lexical, datatype)).to.equal(`${lexical}^^${XSD}${datatype}`)
+                })
+            }
+        }
     })
 
   describe('namespaces', () => {
@@ -443,8 +539,8 @@ vocab:building1 vocab:created "2012-03-12"^^xsd:date; vocab:length 145000.0e0 .
         <sioc:content>kasdfjsahdkfhkjhdkjsfhjkasdfkhjkajkdsajkhadsfkhjhjkdfajsdsafhjkdfhjksa</sioc:content>
         <pad:date rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2012-12-10</pad:date>
         <pad:dateTime rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2012-12-25T23:59</pad:dateTime>
-        <pad:decimal rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">12</pad:decimal>
-        <pad:float rdf:datatype="http://www.w3.org/2001/XMLSchema#double">3.141</pad:float>
+        <pad:decimal rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">12.0</pad:decimal>
+        <pad:float rdf:datatype="http://www.w3.org/2001/XMLSchema#double">3.141e0</pad:float>
         <pad:integer rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">0</pad:integer>
         <pad:next rdf:resource="https://www.example.org/abc/def#id1443100912627"/>
     </rdf:Description>
@@ -629,4 +725,152 @@ const jsonldCollection1 = `{
       expect(res?.toString()).not.to.contain("%2520")
     })
   })
+})
+
+describe('serialize application/ld+json', () => {
+    const JSONLD = 'application/ld+json'
+    const XSD = 'http://www.w3.org/2001/XMLSchema#'
+    // the predicate is written with the prefix the serializer suggests for
+    // its namespace, so take the value rather than the key
+    const jsonldValueOf = (lexical, datatype) => {
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            lit(lexical, undefined, sym(XSD + datatype)),
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        return Object.entries(jsonld).find(([key]) => !key.startsWith('@'))[1]
+    }
+
+    it('keeps an integer ttl2jsonld cannot write as a JSON number', () => {
+        // parseInt: "abc" is NaN (JSON null), "1.5" is 1, "0x10" is 16, "007"
+        // is 7; 9007199254740993 does not fit in a JSON number
+        for (const lexical of ['abc', '1.5', '0x10', '007', '+7', '', ' 42', '9007199254740993'])
+            expect(jsonldValueOf(lexical, 'integer'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'integer' })
+    })
+
+    it('keeps an integer past 2^53 even when String(number) gives it back', () => {
+        // 1000000000000000100 rounds to a double where number + 1 === number,
+        // and String(number) is the lexical form again
+        for (const lexical of ['1000000000000000100', '9007199254740992'])
+            expect(jsonldValueOf(lexical, 'integer'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'integer' })
+    })
+
+    it('writes an integer it can write as a JSON number', () => {
+        expect(jsonldValueOf('42', 'integer')).to.equal(42)
+        expect(jsonldValueOf('-7', 'integer')).to.equal(-7)
+        expect(jsonldValueOf('0', 'integer')).to.equal(0)
+        expect(jsonldValueOf('9007199254740991', 'integer')).to.equal(9007199254740991)
+    })
+
+    it('guards literals nested in a collection', () => {
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        const list = kb.rdfFactory.collection([
+            lit('abc', undefined, sym(XSD + 'integer')),
+            lit('42', undefined, sym(XSD + 'integer')),
+            lit('9007199254740993', undefined, sym(XSD + 'integer')),
+        ])
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            list,
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        const value = Object.entries(jsonld).find(([key]) => !key.startsWith('@'))[1]
+        expect(value).to.eql({
+            '@list': [
+                { '@value': 'abc', '@type': XSD + 'integer' },
+                42,
+                { '@value': '9007199254740993', '@type': XSD + 'integer' }
+            ]
+        })
+    })
+
+    it('keeps a double whose lexical form is not a Turtle DOUBLE token', () => {
+        // parseFloat: "INF" and "NaN" are not JSON numbers, "1" is 1, and a
+        // JSON number carries no xsd:double datatype
+        for (const lexical of ['1.5', '0.123', '1', 'NaN', 'INF', '-INF', 'abc'])
+            expect(jsonldValueOf(lexical, 'double'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'double' })
+    })
+
+    it('keeps a Turtle DOUBLE token as it always was', () => {
+        for (const lexical of ['3.141e0', '1.0e10', '.5e1', '1.e5'])
+            expect(jsonldValueOf(lexical, 'double'))
+                .to.eql({ '@value': lexical, '@type': XSD + 'double' })
+    })
+
+    it('does not restore a marker in a keyword entry such as @language', () => {
+        // a language tag may be spelled like a marker: the marker stands for a
+        // literal value, so the @language string must be left as it is
+        const doc = sym('https://example.net/doc')
+        const kb = graph()
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/lang'),
+            lit('x', 'rdflib-jsonld-literal-0'),
+            doc
+        ))
+        kb.add(st(
+            sym('https://subject.example'),
+            sym('https://predicate.example/p'),
+            lit('abc', undefined, sym(XSD + 'integer')),
+            doc
+        ))
+        const jsonld = JSON.parse(serialize(doc, kb, null, JSONLD))
+        const byKey = (name) => Object.entries(jsonld).find(([key]) => key.endsWith(':' + name))[1]
+        expect(byKey('lang')).to.eql({ '@value': 'x', '@language': 'rdflib-jsonld-literal-0' })
+        expect(byKey('p')).to.eql({ '@value': 'abc', '@type': XSD + 'integer' })
+    })
+
+    it('leaves decimals and booleans alone', () => {
+        expect(jsonldValueOf('5', 'decimal'))
+            .to.eql({ '@value': '5', '@type': 'xsd:decimal' })
+        expect(jsonldValueOf('12.0', 'decimal'))
+            .to.eql({ '@value': '12.0', '@type': XSD + 'decimal' })
+        expect(jsonldValueOf('yes', 'boolean'))
+            .to.eql({ '@value': 'yes', '@type': 'xsd:boolean' })
+        expect(jsonldValueOf('true', 'boolean')).to.equal(true)
+    })
+
+    describe('read back with parse', () => {
+        const roundTrip = async (lexical, datatype) => {
+            const doc = sym('https://example.net/doc')
+            const kb = graph()
+            kb.add(st(
+                sym('https://subject.example'),
+                sym('https://predicate.example/p'),
+                lit(lexical, undefined, sym(XSD + datatype)),
+                doc
+            ))
+            const jsonld = serialize(doc, kb, null, JSONLD)
+            const back = graph()
+            await new Promise((resolve, reject) => {
+                parse(jsonld, back, doc.uri, JSONLD, (err) => err ? reject(err) : resolve())
+            })
+            const term = back.statements[0].object
+            return `${term.value}^^${term.datatype.value}`
+        }
+
+        const cases = [
+            ['integer', ['42', '-7', '007', '+7', '9007199254740993', 'abc', '1.5', '0x10']],
+            ['double', ['3.141e0', '.5e1', '1.e5', '1.5', '1', 'NaN', 'INF', '-INF', 'abc']],
+            ['decimal', ['12.0', '5', '2.', '.5']],
+        ]
+        for (const [datatype, lexicalForms] of cases) {
+            for (const lexical of lexicalForms) {
+                it(`keeps "${lexical}"^^xsd:${datatype}`, async () => {
+                    expect(await roundTrip(lexical, datatype))
+                        .to.equal(`${lexical}^^${XSD}${datatype}`)
+                })
+            }
+        }
+    })
 })

@@ -13,6 +13,83 @@ import * as Util from './utils-js'
 import { createXSD } from './xsd'
 
 
+// Turtle tokens (W3C Turtle 1.1, 6.5) for the numeric datatypes:
+//   INTEGER: [+-]? [0-9]+
+//   DECIMAL: [+-]? [0-9]* '.' [0-9]+
+//   DOUBLE:  [+-]? ( [0-9]+ '.' [0-9]* | '.' [0-9]+ | [0-9]+ ) [eE] [+-]? [0-9]+
+const INTEGER_TOKEN = /^[+-]?[0-9]+$/
+const DECIMAL_TOKEN = /^[+-]?[0-9]*\.[0-9]+$/
+const DOUBLE_TOKEN = /^[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)[eE][+-]?[0-9]+$/
+
+const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer'
+const XSD_DOUBLE = 'http://www.w3.org/2001/XMLSchema#double'
+
+// ttl2jsonld reads the Turtle text and turns an xsd:integer into a JSON number
+// with parseInt, and an xsd:double with parseFloat when it is written quoted.
+// A JSON number keeps neither the lexical form nor, for a double, the
+// datatype: parseInt("abc") is NaN, which JSON has not and writes null;
+// 9007199254740993 becomes 9007199254740992; an integer "1.5" becomes 1; a
+// double "INF" becomes null. Those literals are kept out of its hands: they
+// are written as marker strings and each marker is given back its literal.
+function lostAsJsonNumber (term) {
+  if (term.termType !== 'Literal' || !term.datatype) return false
+  const uri = term.datatype.value
+  if (uri === XSD_INTEGER) {
+    const number = parseInt(term.value, 10)
+    // a JSON number is a double: past 2^53 it holds a rounded integer, and
+    // String(number) can even give the lexical form back, as for
+    // 1000000000000000100, where number + 1 === number
+    return !Number.isSafeInteger(number) || String(number) !== term.value
+  }
+  if (uri === XSD_DOUBLE) return !DOUBLE_TOKEN.test(term.value)
+  return false
+}
+
+// The literal values of a term, through collections and nested graphs too
+function literalValues (term, out = []) {
+  if (!term) return out
+  if (typeof term.value === 'string') out.push(term.value)
+  if (term.termType === 'Collection') {
+    term.elements.forEach((element) => literalValues(element, out))
+  } else if (term.termType === 'Graph') {
+    term.statements.forEach((statement) => literalValues(statement.object, out))
+  }
+  return out
+}
+
+// A marker no literal of the statements starts with
+function jsonldMarkerPrefix (sts) {
+  let prefix = 'rdflib-jsonld-literal-'
+  const values = sts.flatMap((statement) => literalValues(statement.object))
+  while (values.some((value) => value.startsWith(prefix))) prefix += 'x'
+  return prefix
+}
+
+// Keyword entries that name a thing (@id, @type), describe the document
+// (@context, @index) or describe the literal (@language, @direction): none of
+// them holds a literal value, so a marker is never restored there - a type
+// IRI, or a language tag such as @rdflib-jsonld-literal-0, is left alone.
+const JSONLD_NAME_KEYS = ['@id', '@type', '@context', '@language', '@index', '@direction']
+
+// Give each marker its literal back: the lexical form as the value, the
+// datatype as @type, which is how JSON-LD writes a term JSON has no number for
+function restoreJsonldLiterals (json, markers) {
+  if (typeof json === 'string') {
+    const term = markers.get(json)
+    return term ? { '@value': term.value, '@type': term.datatype.value } : json
+  }
+  if (Array.isArray(json)) {
+    return json.map((item) => restoreJsonldLiterals(item, markers))
+  }
+  if (json === null || typeof json !== 'object') return json
+  const out = {}
+  for (const key of Object.keys(json)) {
+    out[key] = JSONLD_NAME_KEYS.includes(key)
+      ? json[key] : restoreJsonldLiterals(json[key], markers)
+  }
+  return out
+}
+
 export default function createSerializer(store) {
   return new Serializer(store)
 };
@@ -558,26 +635,33 @@ export class Serializer {
           throw new TypeError('Value of RDF literal node must be a string')
         }
         // var val = expr.value.toString() // should be a string already
+        // A literal is written as a native Turtle token only when its lexical form
+        // already is one (see the tokens above); any other, even one valid for the
+        // datatype - 5 for xsd:decimal, 1.5 for xsd:double, INF for xsd:double - is
+        // written as "value"^^datatype, so the term keeps its lexical form (RDF 1.1
+        // term equality is on the lexical form), as n3.js writes them.
         if (expr.datatype && this.flags.indexOf('x') < 0) { // Supress native numbers
           switch (expr.datatype.uri) {
 
             case 'http://www.w3.org/2001/XMLSchema#integer':
+              if (!INTEGER_TOKEN.test(val)) break
               return val
 
-            case 'http://www.w3.org/2001/XMLSchema#decimal': // In Turtle, must have dot
-              if (val.indexOf('.') < 0) val += '.0'
+            case 'http://www.w3.org/2001/XMLSchema#decimal':
+              if (!DECIMAL_TOKEN.test(val)) break
               return val
 
-            case 'http://www.w3.org/2001/XMLSchema#double': {
-              // Must force use of 'e'
-              const eNotation = val.toLowerCase().indexOf('e') > 0
-              if (val.indexOf('.') < 0 && !eNotation) val += '.0'
-              if (!eNotation) val += 'e0'
+            case 'http://www.w3.org/2001/XMLSchema#double':
+              if (!DOUBLE_TOKEN.test(val)) break
               return val
-            }
 
             case 'http://www.w3.org/2001/XMLSchema#boolean':
-              return expr.value === '1' ? 'true' : 'false'
+              // true and false are the Turtle boolean tokens; 1 and 0 are
+              // valid xsd:boolean lexical forms but no Turtle token, so they
+              // are written quoted, as n3.js writes them
+              if (val === 'true') return 'true'
+              if (val === 'false') return 'false'
+              break
           }
         }
         var str = this.stringToN3(expr.value, this.flags)
@@ -1058,9 +1142,49 @@ export class Serializer {
         }
       }
     } */
-    const turtleDoc = this.statementsToN3(sts)
+    const markers = new Map() // marker -> the literal it stands for
+    const prefix = jsonldMarkerPrefix(sts)
+    // statementsToN3 writes a Collection from its elements and a nested Graph
+    // from its statements, so a guarded literal can sit deeper than the
+    // object: guard the whole term, copying what holds a marker
+    const guard = (term) => {
+      if (term.termType === 'Collection') {
+        const elements = term.elements.map(guard)
+        if (elements.every((element, i) => element === term.elements[i])) return term
+        const copy = Object.assign(Object.create(Object.getPrototypeOf(term)), term)
+        copy.elements = elements
+        return copy
+      }
+      if (term.termType === 'Graph') {
+        const statements = guardStatements(term.statements)
+        if (statements === term.statements) return term
+        const copy = Object.assign(Object.create(Object.getPrototypeOf(term)), term)
+        copy.statements = statements
+        return copy
+      }
+      if (!lostAsJsonNumber(term)) return term
+      const marker = prefix + markers.size
+      markers.set(marker, term)
+      return this.rdfFactory.literal(marker)
+    }
+    const guardStatements = (statements) => {
+      let changed = false
+      const guarded = statements.map((statement) => {
+        const object = guard(statement.object)
+        if (object === statement.object) return statement
+        changed = true
+        const copy = Object.assign(
+          Object.create(Object.getPrototypeOf(statement)), statement)
+        copy.object = object
+        return copy
+      })
+      return changed ? guarded : statements
+    }
+    const turtleDoc = this.statementsToN3(guardStatements(sts))
     const jsonldObj = ttl2jsonld.parse(turtleDoc)
-    return JSON.stringify(jsonldObj, null, 2)
+    const restored = markers.size
+      ? restoreJsonldLiterals(jsonldObj, markers) : jsonldObj
+    return JSON.stringify(restored, null, 2)
   }
 
 }
