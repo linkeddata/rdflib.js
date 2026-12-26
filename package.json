@@ -45,6 +45,7 @@
   "bugs": "http://github.com/linkeddata/rdflib.js/issues",
   "dependencies": {
     "@babel/runtime": "^7.29.2",
+    "@digitalbazaar/http-client": "^4.4.0",
     "@frogcat/ttl2jsonld": "^0.0.10",
     "@rdfjs/types": "^2.0.1",
     "@xmldom/xmldom": "^0.9.10",
@@ -88,7 +89,7 @@
     "typescript": "^5.9.3",
     "webpack": "^5.107.1",
     "webpack-cli": "^7.0.2",
-    "webpack-dev-server": "^5.2.4"
+    "webpack-dev-server": "^6.4.1"
   },
   "scripts": {
     "build": "babel src --extensions \".ts,.js\" -d lib",
